@@ -40,6 +40,7 @@ func vintedMain(args []string) {
 	out := fs.String("out", "sortie", "dossier de sortie")
 	delim := fs.String("delimiter", "", "séparateur CSV (auto: , ou ;)")
 	stats := fs.Bool("stats", false, "affiche le bilan des ventes (colonnes date_vente, prix_vendu…)")
+	export := fs.String("export", "", "avec -stats : dossier où écrire stats-marques.csv et stats-categories.csv")
 	state := fs.String("state", "vinted-publiees.json", "suivi des annonces mises en ligne")
 	done := fs.String("done", "", "marquer des annonces comme publiées : -done 3,4")
 	fs.Parse(args)
@@ -70,8 +71,16 @@ func vintedMain(args []string) {
 
 	if *stats {
 		afficherStats(annonces)
-		afficherGroupes("Marque", annonces, func(a Annonce) string { return a.Marque })
-		afficherGroupes("Catégorie", annonces, func(a Annonce) string { return a.Categorie })
+		parMarque := calculerGroupes(annonces, func(a Annonce) string { return a.Marque })
+		parCategorie := calculerGroupes(annonces, func(a Annonce) string { return a.Categorie })
+		afficherGroupes("Marque", parMarque)
+		afficherGroupes("Catégorie", parCategorie)
+		if *export != "" {
+			fmt.Println()
+			if err := exporterStats(*export, parMarque, parCategorie); err != nil {
+				log.Fatal(err)
+			}
+		}
 		return
 	}
 
@@ -381,14 +390,23 @@ func afficherStats(annonces []Annonce) {
 	}
 }
 
-// afficherGroupes : tableau de stats regroupées par clé (marque, catégorie…).
-func afficherGroupes(titre string, annonces []Annonce, cle func(Annonce) string) {
-	type agg struct {
-		total, vendues        int
-		ca, marge, delaiSomme float64
-		nbDelai               int
+type ligneStats struct {
+	Nom                   string
+	Total, Vendues        int
+	CA, Marge, DelaiSomme float64
+	NbDelai               int
+}
+
+func (l ligneStats) delai() (float64, bool) {
+	if l.NbDelai == 0 {
+		return 0, false
 	}
-	groupes := map[string]*agg{}
+	return l.DelaiSomme / float64(l.NbDelai), true
+}
+
+// calculerGroupes : stats regroupées par clé (marque, catégorie…), triées par ventes puis marge.
+func calculerGroupes(annonces []Annonce, cle func(Annonce) string) []ligneStats {
+	groupes := map[string]*ligneStats{}
 	for _, a := range annonces {
 		k := cle(a)
 		if k == "" {
@@ -396,52 +414,98 @@ func afficherGroupes(titre string, annonces []Annonce, cle func(Annonce) string)
 		}
 		g := groupes[k]
 		if g == nil {
-			g = &agg{}
+			g = &ligneStats{Nom: k}
 			groupes[k] = g
 		}
-		g.total++
+		g.Total++
 		if a.PrixVendu <= 0 && a.DateVente == "" {
 			continue
 		}
-		g.vendues++
-		g.ca += a.PrixVendu
+		g.Vendues++
+		g.CA += a.PrixVendu
 		if a.PrixAchat > 0 {
-			g.marge += a.PrixVendu - a.PrixAchat
+			g.Marge += a.PrixVendu - a.PrixAchat
 		}
 		d1, ok1 := parseDate(a.DateMiseEnLigne)
 		d2, ok2 := parseDate(a.DateVente)
 		if ok1 && ok2 && !d2.Before(d1) {
-			g.delaiSomme += d2.Sub(d1).Hours() / 24
-			g.nbDelai++
+			g.DelaiSomme += d2.Sub(d1).Hours() / 24
+			g.NbDelai++
 		}
 	}
-	cles := make([]string, 0, len(groupes))
-	for k := range groupes {
-		cles = append(cles, k)
+	out := make([]ligneStats, 0, len(groupes))
+	for _, g := range groupes {
+		out = append(out, *g)
 	}
-	// tri : plus de ventes d'abord, puis marge, puis nom
-	sort.Slice(cles, func(i, j int) bool {
-		a, b := groupes[cles[i]], groupes[cles[j]]
-		if a.vendues != b.vendues {
-			return a.vendues > b.vendues
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Vendues != b.Vendues {
+			return a.Vendues > b.Vendues
 		}
-		if a.marge != b.marge {
-			return a.marge > b.marge
+		if a.Marge != b.Marge {
+			return a.Marge > b.Marge
 		}
-		return cles[i] < cles[j]
+		return a.Nom < b.Nom
 	})
+	return out
+}
+
+func afficherGroupes(titre string, lignes []ligneStats) {
 	fmt.Printf("\nPar %s\n", strings.ToLower(titre))
 	fmt.Printf("%-32s %8s %8s %10s %10s %8s\n", titre, "Annonces", "Vendues", "CA (€)", "Marge (€)", "Délai (j)")
-	for _, k := range cles {
-		g := groupes[k]
-		nom := k
+	for _, g := range lignes {
+		nom := g.Nom
 		if r := []rune(nom); len(r) > 32 {
 			nom = string(r[:31]) + "…"
 		}
 		delai := "-"
-		if g.nbDelai > 0 {
-			delai = fmt.Sprintf("%.1f", g.delaiSomme/float64(g.nbDelai))
+		if d, ok := g.delai(); ok {
+			delai = fmt.Sprintf("%.1f", d)
 		}
-		fmt.Printf("%-32s %8d %8d %10s %10s %8s\n", nom, g.total, g.vendues, prixFR(g.ca), prixFR(g.marge), delai)
+		fmt.Printf("%-32s %8d %8d %10s %10s %8s\n", nom, g.Total, g.Vendues, prixFR(g.CA), prixFR(g.Marge), delai)
 	}
+}
+
+// exporterStats écrit 2 CSV prêts pour Excel FR (séparateur ;, virgule décimale, BOM UTF-8).
+func exporterStats(dir string, parMarque, parCategorie []ligneStats) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for _, e := range []struct {
+		fichier, titre string
+		lignes         []ligneStats
+	}{
+		{"stats-marques.csv", "marque", parMarque},
+		{"stats-categories.csv", "categorie", parCategorie},
+	} {
+		path := filepath.Join(dir, e.fichier)
+		f, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		f.WriteString("\ufeff")
+		w := csv.NewWriter(f)
+		w.Comma = ';'
+		w.Write([]string{e.titre, "annonces", "vendues", "taux_vente_pct", "ca", "marge", "delai_moyen_jours"})
+		for _, g := range e.lignes {
+			taux, delai := "", ""
+			if g.Total > 0 {
+				taux = fmt.Sprintf("%.0f", float64(g.Vendues)/float64(g.Total)*100)
+			}
+			if d, ok := g.delai(); ok {
+				delai = strings.Replace(fmt.Sprintf("%.1f", d), ".", ",", 1)
+			}
+			w.Write([]string{g.Nom, strconv.Itoa(g.Total), strconv.Itoa(g.Vendues), taux, prixFR(g.CA), prixFR(g.Marge), delai})
+		}
+		w.Flush()
+		err = w.Error()
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+		log.Printf("exporté : %s", path)
+	}
+	return nil
 }
