@@ -75,7 +75,7 @@ func (s *csvSource) Fetch(context.Context) ([]Article, error) {
 }
 
 func (s *csvSource) MarkPublished(context.Context, string, string) error { return nil }
-func (s *csvSource) Close() error                                       { return nil }
+func (s *csvSource) Close() error                                        { return nil }
 
 // ---------- SQL ----------
 

@@ -63,4 +63,14 @@ Sortie :
 
 Suivi : `./article-bot vinted -done 1,2` marque des annonces publiées (fichier `vinted-publiees.json`).
 
+### Suivi des ventes
+
+Colonnes optionnelles du CSV : `prix_achat`, `date_mise_en_ligne`, `date_vente`, `prix_vendu` (dates `2026-12-31` ou `31/12/2026`). Une annonce avec `prix_vendu` ou `date_vente` renseigné compte comme vendue.
+
+```bash
+./article-bot vinted -csv annonces.csv -stats
+```
+
+Affiche : taux de vente, chiffre d'affaires, marge, remise moyenne vs prix affiché et délai moyen de vente. C'est de quoi décider si le modèle tient avant de passer en Pro.
+
 Passage en Vinted Pro : une fois l'accès à l'API Pro Integrations obtenu, le même CSV servira de source pour une publication automatique.

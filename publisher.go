@@ -44,8 +44,13 @@ var funcs = template.FuncMap{
 		}
 		return out
 	},
-	"trim":    strings.TrimSpace,
-	"default": func(def, v string) string { if v == "" { return def }; return v },
+	"trim": strings.TrimSpace,
+	"default": func(def, v string) string {
+		if v == "" {
+			return def
+		}
+		return v
+	},
 }
 
 func NewPublisher(c TargetConfig) (*Publisher, error) {

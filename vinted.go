@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -22,7 +23,8 @@ import (
 
 type Annonce struct {
 	ID, Titre, Description, Marque, Taille, Etat, Categorie, Couleur, Matiere string
-	Prix                                                                      float64
+	Prix, PrixAchat, PrixVendu                                                float64
+	DateMiseEnLigne, DateVente                                                string
 	Photos                                                                    []string // chemins source
 	PhotosOut                                                                 []string // chemins relatifs dans la sortie
 	Dossier                                                                   string
@@ -36,6 +38,7 @@ func vintedMain(args []string) {
 	photosDir := fs.String("photos", "photos", "dossier contenant les photos")
 	out := fs.String("out", "sortie", "dossier de sortie")
 	delim := fs.String("delimiter", "", "séparateur CSV (auto: , ou ;)")
+	stats := fs.Bool("stats", false, "affiche le bilan des ventes (colonnes date_vente, prix_vendu…)")
 	state := fs.String("state", "vinted-publiees.json", "suivi des annonces mises en ligne")
 	done := fs.String("done", "", "marquer des annonces comme publiées : -done 3,4")
 	fs.Parse(args)
@@ -62,6 +65,11 @@ func vintedMain(args []string) {
 	}
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
+	}
+
+	if *stats {
+		afficherStats(annonces)
+		return
 	}
 
 	var nbOK, nbErr, nbPub int
@@ -133,6 +141,16 @@ func lireAnnonces(path, delim string) ([]Annonce, error) {
 			ID: get(row, "id"), Titre: get(row, "titre"), Description: get(row, "description"),
 			Marque: get(row, "marque"), Taille: get(row, "taille"), Etat: get(row, "etat"),
 			Categorie: get(row, "categorie"), Couleur: get(row, "couleur"), Matiere: get(row, "matiere"),
+			DateMiseEnLigne: get(row, "date_mise_en_ligne"), DateVente: get(row, "date_vente"),
+		}
+		for col, dst := range map[string]*float64{"prix_achat": &a.PrixAchat, "prix_vendu": &a.PrixVendu} {
+			if v := strings.NewReplacer(",", ".", "€", "", " ", "").Replace(get(row, col)); v != "" {
+				if f, err := strconv.ParseFloat(v, 64); err == nil {
+					*dst = f
+				} else {
+					a.Erreurs = append(a.Erreurs, col+" illisible: "+get(row, col))
+				}
+			}
 		}
 		if a.ID == "" {
 			a.ID = strconv.Itoa(n + 1)
@@ -206,7 +224,9 @@ func fiche(a *Annonce) string {
 	return b.String()
 }
 
-func prixFR(p float64) string { return strings.Replace(strconv.FormatFloat(p, 'f', 2, 64), ".", ",", 1) }
+func prixFR(p float64) string {
+	return strings.Replace(strconv.FormatFloat(p, 'f', 2, 64), ".", ",", 1)
+}
 
 var nonAlnum = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -295,4 +315,65 @@ func ecrireHTML(annonces []Annonce, path string) error {
 	}
 	defer f.Close()
 	return pageTpl.Execute(f, annonces)
+}
+
+func parseDate(v string) (time.Time, bool) {
+	for _, l := range []string{"2006-01-02", "02/01/2006", "2/1/2006"} {
+		if t, err := time.Parse(l, v); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// afficherStats : bilan des ventes pour tester le modèle (CA, marge, délai, remise).
+func afficherStats(annonces []Annonce) {
+	var vendues, enVente int
+	var ca, marge, achatVendu, remise float64
+	var delais []float64
+	var nbRemise int
+	for _, a := range annonces {
+		if a.PrixVendu <= 0 && a.DateVente == "" {
+			enVente++
+			continue
+		}
+		vendues++
+		ca += a.PrixVendu
+		if a.PrixAchat > 0 {
+			marge += a.PrixVendu - a.PrixAchat
+			achatVendu += a.PrixAchat
+		}
+		if a.Prix > 0 && a.PrixVendu > 0 {
+			remise += (a.Prix - a.PrixVendu) / a.Prix * 100
+			nbRemise++
+		}
+		d1, ok1 := parseDate(a.DateMiseEnLigne)
+		d2, ok2 := parseDate(a.DateVente)
+		if ok1 && ok2 && !d2.Before(d1) {
+			delais = append(delais, d2.Sub(d1).Hours()/24)
+		}
+	}
+	total := vendues + enVente
+	fmt.Printf("Annonces : %d (%d vendues, %d en vente)\n", total, vendues, enVente)
+	if total > 0 {
+		fmt.Printf("Taux de vente : %.0f %%\n", float64(vendues)/float64(total)*100)
+	}
+	if vendues == 0 {
+		fmt.Println("Aucune vente enregistrée : remplis date_vente et prix_vendu dans le CSV.")
+		return
+	}
+	fmt.Printf("Chiffre d'affaires : %s €\n", prixFR(ca))
+	if achatVendu > 0 {
+		fmt.Printf("Marge (prix_vendu - prix_achat) : %s € (%.0f %% du prix d'achat)\n", prixFR(marge), marge/achatVendu*100)
+	}
+	if nbRemise > 0 {
+		fmt.Printf("Remise moyenne vs prix affiché : %.0f %%\n", remise/float64(nbRemise))
+	}
+	if len(delais) > 0 {
+		var sum float64
+		for _, d := range delais {
+			sum += d
+		}
+		fmt.Printf("Délai moyen de vente : %.1f jours (sur %d ventes)\n", sum/float64(len(delais)), len(delais))
+	}
 }
