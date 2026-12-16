@@ -2,4 +2,6 @@ id;titre;description;prix;marque;taille;etat;categorie;couleur;matiere;photos;pr
 1;Pull en laine côtelé rouge;"Pull chaud porté 2 fois, aucun défaut.
 Envoi rapide sous 48h.";18,00;Zara;M;Très bon état;Femmes > Vêtements > Pulls;Rouge;Laine;pull1.jpg|pull2.jpg;5;2026-12-01;2026-12-06;16
 2;Jean slim bleu brut;Jean taille haute, coupe slim.;15;Levi's;W28;Bon état;Femmes > Vêtements > Jeans;Bleu;Coton;jean1.jpg;4;2026-12-02;;
-3;Veste sans photo;À compléter;;;;;;;;;;;;
+3;Pull gris torsadé;Pull doux, taille M.;20;Zara;M;Bon état;Femmes > Vêtements > Pulls;Gris;Laine;pull1.jpg;6;2026-12-03;2026-12-12;17,5
+4;Jean droit noir;Jean coupe droite.;22;Levi's;W30;Très bon état;Femmes > Vêtements > Jeans;Noir;Coton;jean1.jpg;7;2026-12-04;2026-12-05;20
+5;Veste sans photo;À compléter;;;;;;;;;;;;

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +70,8 @@ func vintedMain(args []string) {
 
 	if *stats {
 		afficherStats(annonces)
+		afficherGroupes("Marque", annonces, func(a Annonce) string { return a.Marque })
+		afficherGroupes("Catégorie", annonces, func(a Annonce) string { return a.Categorie })
 		return
 	}
 
@@ -375,5 +378,70 @@ func afficherStats(annonces []Annonce) {
 			sum += d
 		}
 		fmt.Printf("Délai moyen de vente : %.1f jours (sur %d ventes)\n", sum/float64(len(delais)), len(delais))
+	}
+}
+
+// afficherGroupes : tableau de stats regroupées par clé (marque, catégorie…).
+func afficherGroupes(titre string, annonces []Annonce, cle func(Annonce) string) {
+	type agg struct {
+		total, vendues        int
+		ca, marge, delaiSomme float64
+		nbDelai               int
+	}
+	groupes := map[string]*agg{}
+	for _, a := range annonces {
+		k := cle(a)
+		if k == "" {
+			k = "(non renseigné)"
+		}
+		g := groupes[k]
+		if g == nil {
+			g = &agg{}
+			groupes[k] = g
+		}
+		g.total++
+		if a.PrixVendu <= 0 && a.DateVente == "" {
+			continue
+		}
+		g.vendues++
+		g.ca += a.PrixVendu
+		if a.PrixAchat > 0 {
+			g.marge += a.PrixVendu - a.PrixAchat
+		}
+		d1, ok1 := parseDate(a.DateMiseEnLigne)
+		d2, ok2 := parseDate(a.DateVente)
+		if ok1 && ok2 && !d2.Before(d1) {
+			g.delaiSomme += d2.Sub(d1).Hours() / 24
+			g.nbDelai++
+		}
+	}
+	cles := make([]string, 0, len(groupes))
+	for k := range groupes {
+		cles = append(cles, k)
+	}
+	// tri : plus de ventes d'abord, puis marge, puis nom
+	sort.Slice(cles, func(i, j int) bool {
+		a, b := groupes[cles[i]], groupes[cles[j]]
+		if a.vendues != b.vendues {
+			return a.vendues > b.vendues
+		}
+		if a.marge != b.marge {
+			return a.marge > b.marge
+		}
+		return cles[i] < cles[j]
+	})
+	fmt.Printf("\nPar %s\n", strings.ToLower(titre))
+	fmt.Printf("%-32s %8s %8s %10s %10s %8s\n", titre, "Annonces", "Vendues", "CA (€)", "Marge (€)", "Délai (j)")
+	for _, k := range cles {
+		g := groupes[k]
+		nom := k
+		if r := []rune(nom); len(r) > 32 {
+			nom = string(r[:31]) + "…"
+		}
+		delai := "-"
+		if g.nbDelai > 0 {
+			delai = fmt.Sprintf("%.1f", g.delaiSomme/float64(g.nbDelai))
+		}
+		fmt.Printf("%-32s %8d %8d %10s %10s %8s\n", nom, g.total, g.vendues, prixFR(g.ca), prixFR(g.marge), delai)
 	}
 }

@@ -71,6 +71,6 @@ Colonnes optionnelles du CSV : `prix_achat`, `date_mise_en_ligne`, `date_vente`,
 ./article-bot vinted -csv annonces.csv -stats
 ```
 
-Affiche : taux de vente, chiffre d'affaires, marge, remise moyenne vs prix affiché et délai moyen de vente. C'est de quoi décider si le modèle tient avant de passer en Pro.
+Affiche : taux de vente, chiffre d'affaires, marge, remise moyenne vs prix affiché et délai moyen de vente. Suivi de deux tableaux : stats **par marque** et **par catégorie** (annonces, ventes, CA, marge, délai moyen), triés par nombre de ventes. C'est de quoi décider si le modèle tient avant de passer en Pro, et quoi racheter.
 
 Passage en Vinted Pro : une fois l'accès à l'API Pro Integrations obtenu, le même CSV servira de source pour une publication automatique.
