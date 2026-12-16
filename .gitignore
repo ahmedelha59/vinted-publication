@@ -1,0 +1,7 @@
+/article-bot
+config.yaml
+published.json
+vinted-publiees.json
+*.tmp
+exemple-vinted/sortie/
+exemple-vinted/apercu.png

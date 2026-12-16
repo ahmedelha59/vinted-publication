@@ -1,0 +1,42 @@
+# Copier en config.yaml. Les ${VAR} sont remplacés par les variables d'environnement.
+
+source:
+  type: csv                     # csv | sql
+  path: articles.example.csv
+  delimiter: ","                # ";" pour un CSV Excel FR
+  id_column: id                 # identifiant unique (anti-doublon)
+  publish_at_column: publish_at # optionnel : vide = maintenant, sinon date future = attendre
+
+  # --- Variante base de données ---
+  # type: sql
+  # driver: pgx                 # pgx (PostgreSQL) | mysql | sqlite
+  # dsn: ${DB_DSN}              # ex: postgres://user:pass@host:5432/db
+  # query: SELECT id, title, content, tags, publish_at FROM articles WHERE published = false ORDER BY id
+  # mark_published: UPDATE articles SET published = true, remote_id = $2 WHERE id = $1   # MySQL/SQLite: ? au lieu de $1/$2
+
+target:
+  url: https://mon-site.example/api/articles   # template possible : https://.../{{.category}}/posts
+  method: POST
+  headers:
+    Authorization: "Bearer ${SITE_API_TOKEN}"
+    Content-Type: application/json
+  # Corps de la requête : template Go, les colonnes sont accessibles par {{.nom_colonne}}
+  # Utiliser {{json .champ}} pour échapper proprement en JSON.
+  body: |
+    {
+      "title":   {{json .title}},
+      "content": {{json .content}},
+      "tags":    {{json (split .tags ",")}},
+      "status":  "publish"
+    }
+  success_codes: [200, 201]
+  id_field: id          # champ de la réponse JSON à mémoriser (chemin pointé ok : data.id)
+  timeout: 30s
+  max_retries: 3        # retries sur erreur réseau / 429 / 5xx (backoff 1s, 2s, 4s)
+
+run:
+  limit: 10             # 0 = illimité
+  delay: 2s             # pause entre deux publications
+  dry_run: false
+
+state_file: published.json
